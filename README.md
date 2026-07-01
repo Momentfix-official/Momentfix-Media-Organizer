@@ -1,4 +1,4 @@
-# Momentfix Media Organizer — Portfolio & Deployment Guide
+# Momentfix Media Organizer — Portfolio
 
 > **Version:** Pipeline v2.4  
 > **Product:** Desktop media asset organizer for multi-cam SD card workflows  
