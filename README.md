@@ -1,8 +1,9 @@
-# Momentfix Media Organizer — Portfolio
+# Momentfix Media Organizer
 
 > **Version:** Pipeline v2.4  
 > **Product:** Desktop media asset organizer for multi-cam SD card workflows  
 > **Stack:** Python 3.11+ · CustomTkinter · ffprobe · PyInstaller
+<img width="196" height="117" alt="momentfixmediaorganizer0" src="https://github.com/user-attachments/assets/e056ebd8-265f-465a-9e6f-2e7805494dd9" />
 
 ---
 
@@ -11,13 +12,14 @@
 **Momentfix Media Organizer** is a production-oriented GUI utility that ingests footage and photos from SD cards / source folders, parses metadata with ffprobe, renames files to a Momentfix naming convention, and copies them into a standardized project folder tree—with live dashboard feedback before and after import.
 
 Designed for solo creators and small multi-cam teams who need **fast, repeatable ingest** without manual folder sorting or timeline prep friction in Premiere Pro / DaVinci Resolve.
+<img width="1312" height="886" alt="momentfixmediaorganizer1" src="https://github.com/user-attachments/assets/e234d673-9b20-4fb3-958c-a6c0f29148f5" />
 
 ---
 
 ## Key Features
 
 ### 1. Project modes (toggle UI)
-
+<img width="652" height="449" alt="설명1" src="https://github.com/user-attachments/assets/61463b7e-495e-4ad3-beaf-4bb1166533f0" />
 | Mode | Purpose |
 |------|---------|
 | **Create New Project** | New project name + destination master folder |
@@ -27,7 +29,9 @@ Only the active mode is highlighted (Momentfix yellow `#FDF686`); the inactive m
 
 ---
 
+
 ### 2. Dual-mode dashboard
+<img width="438" height="503" alt="설명2" src="https://github.com/user-attachments/assets/0d4867cd-2b1a-4af2-81b4-da083612f443" />
 
 Right-panel dashboard switches data source via tab buttons:
 
@@ -121,6 +125,7 @@ ProjectName/
 ├── 08_Logs/
 └── ImportDashboard.txt
 ```
+<img width="1108" height="776" alt="momentfixmediaorganizer3" src="https://github.com/user-attachments/assets/80937e53-051c-4766-ad0c-bba27dcf6e61" />
 
 ---
 
@@ -244,6 +249,7 @@ Output: `dist/Momentfix Media Organizer.exe`
 - [ ] Settings → ffprobe shows `OK [bundled]`
 - [ ] Sidebar logo and window icon render correctly
 - [ ] Prescan + copy on a small test SD folder succeeds
+<img width="709" height="414" alt="momentfixmediaorganizer2" src="https://github.com/user-attachments/assets/560c4682-2510-4d36-87e9-1c77bf2da4d2" />
 
 ---
 
@@ -271,21 +277,13 @@ Sidecar / cache extensions (`.thm`, `.xml`, `.xmp`, …) are skipped automatical
 
 ---
 
-## Portfolio talking points
-
-Use these when presenting the project:
+## Challenges and Solution
 
 1. **Problem:** SD ingest is slow, inconsistent, and breaks multi-cam timeline alignment.
 2. **Solution:** Metadata-driven prescan cache + standardized naming + dual dashboard visibility.
 3. **Engineering:** Single-file deployment with bundled ffprobe + dev PATH fallback.
 4. **UX:** Dual-mode dashboard, toggle project modes, dark professional GUI.
 5. **Reliability:** MD5 verify, duplicate naming, structured logging, stop-safe threading.
-
-**Suggested portfolio assets to add**
-
-- 2–3 screenshots (Organize panel + dual dashboard + Settings ffprobe OK)
-- 30–60 s screen recording of prescan → copy → project library view
-- Link to GitHub repo or Release `.exe`
 
 ---
 
@@ -305,29 +303,13 @@ Use these when presenting the project:
 | Dual dashboard + auto mode switch | ✅ |
 | Windows-only binary (ffprobe.exe) | ⚠️ By design |
 
-### Ready to deploy?
-
-**Yes — development tree is ready for PyInstaller build**, provided you:
-
-1. Run the PyInstaller command above and test the resulting `.exe`
-2. Accept **Windows-only** scope for the bundled ffprobe binary
-3. Optionally remove duplicate `logo.png` / `app_icon.ico` at project root (keep canonical copies in `assets/`)
-
-### Optional before public release
-
-- [ ] Add `.gitignore` (exclude `build/`, `dist/`, `__pycache__/`, `bin/ffprobe.exe` if repo size matters)
-- [ ] GitHub Release with `.exe` + this README
-- [ ] Short demo video for portfolio
-- [ ] Code signing (optional, reduces SmartScreen warnings on Windows)
-
----
 
 ## License & credits
 
-- **Momentfix** — internal / portfolio production tool  
+- **Momentfix** 
 - **FFmpeg/ffprobe** — LGPL/GPL components; bundle per FFmpeg license terms when distributing  
 - Built with CustomTkinter and Python open-source ecosystem
 
 ---
 
-*Document generated for final deployment of Momentfix Media Organizer Pipeline v2.4.*
+
