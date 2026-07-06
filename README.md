@@ -20,6 +20,7 @@ Designed for solo creators and small multi-cam teams who need **fast, repeatable
 
 ### 1. Project modes (toggle UI)
 <img width="652" height="449" alt="설명1" src="https://github.com/user-attachments/assets/61463b7e-495e-4ad3-beaf-4bb1166533f0" />
+
 | Mode | Purpose |
 |------|---------|
 | **Create New Project** | New project name + destination master folder |
