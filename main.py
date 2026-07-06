@@ -3236,8 +3236,9 @@ class OrganizerApp(ctk.CTk):
         self.source_browse_btn.grid(row=row, column=2, padx=(0, pad_x), pady=(0, 10))
         row += 1
 
-        start_default = dt.date(2026, 7, 1)
-        end_default = dt.date(2026, 7, 1)
+        today_default = dt.date.today()
+        start_default = today_default
+        end_default = today_default
 
         dates_frame = ctk.CTkFrame(config_card, fg_color="transparent")
         dates_frame.grid(row=row, column=0, columnspan=3, sticky="ew", padx=pad_x, pady=(0, 10))
