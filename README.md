@@ -242,7 +242,7 @@ pyinstaller --noconfirm --onefile --windowed `
 
 Output: `dist/Momentfix Media Organizer.exe`
 
-**Expected bundle size:** ~90–120 MB (ffprobe dominates).
+**Expected bundle size:** 60 MB (ffprobe dominates).
 
 **Post-build smoke test (recommended)**
 
