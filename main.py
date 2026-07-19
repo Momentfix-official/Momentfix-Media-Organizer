@@ -6,7 +6,7 @@ Production-oriented desktop media organizer with:
 - Recursive media scan
 - Metadata-driven camera/creation date detection (Canon, Sony, DJI, Nikon, Apple, Samsung, …)
 - ffprobe-based frame-rate categorization
-- Multi-threaded copy with MD5 verification
+- Multi-threaded copy with optional MD5 verification (Fast Copy / Verified Copy)
 - Duplicate-safe output naming
 - Crash-safe logging and robust error handling
 
@@ -65,6 +65,13 @@ PROJECT_MODE_IMPORT_EXISTING: ProjectMode = "import_existing"
 PROJECT_MODE_LABELS = {
     PROJECT_MODE_CREATE_NEW: "Create New Project",
     PROJECT_MODE_IMPORT_EXISTING: "Import Into Existing Project",
+}
+
+COPY_MODE_FAST = "fast"
+COPY_MODE_VERIFIED = "verified"
+COPY_MODE_LABELS = {
+    COPY_MODE_FAST: "Fast Copy",
+    COPY_MODE_VERIFIED: "Verified Copy",
 }
 
 VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".mxf"})
@@ -317,6 +324,7 @@ class OrganizerConfig:
     end_date: dt.date
     max_workers: int = 4
     camera_roll: str = "A01"
+    verify_copy: bool = False
     existing_project_path: Optional[Path] = None
 
     @property
@@ -349,6 +357,7 @@ class MediaFileInfo:
     exact_fps: Optional[float] = None
     width: Optional[int] = None
     height: Optional[int] = None
+    file_size_bytes: int = 0
 
 
 @dataclass
@@ -401,6 +410,47 @@ def parse_date(date_text: str) -> dt.date:
 def ensure_dir(path: Path) -> None:
     """Create directory if missing."""
     path.mkdir(parents=True, exist_ok=True)
+
+
+def safe_file_size_bytes(file_path: Path) -> int:
+    """Return file size in bytes, or 0 when unavailable."""
+    try:
+        return file_path.stat().st_size
+    except OSError:
+        return 0
+
+
+def format_data_size(num_bytes: int) -> str:
+    """Human-readable byte size for dashboard labels (e.g. 90.2 GB)."""
+    if num_bytes <= 0:
+        return "0 B"
+    units = ("B", "KB", "MB", "GB", "TB")
+    size = float(num_bytes)
+    unit_idx = 0
+    while size >= 1024.0 and unit_idx < len(units) - 1:
+        size /= 1024.0
+        unit_idx += 1
+    if unit_idx == 0:
+        return f"{int(size)} {units[unit_idx]}"
+    return f"{size:.1f} {units[unit_idx]}"
+
+
+def sum_media_pool_bytes(items: Iterable[MediaFileInfo]) -> int:
+    """Total byte size for a media pool (prescan cache or import queue)."""
+    return sum(item.file_size_bytes for item in items)
+
+
+def compute_project_media_bytes(project_root: Path) -> int:
+    """Total bytes under 01_Footage and 02_Photos in an existing project."""
+    total = 0
+    for folder_name in ("01_Footage", "02_Photos"):
+        folder_path = project_root / folder_name
+        if not folder_path.is_dir():
+            continue
+        for root, _, files in os.walk(folder_path):
+            for filename in files:
+                total += safe_file_size_bytes(Path(root) / filename)
+    return total
 
 
 def compute_md5(file_path: Path, chunk_size: int = 1024 * 1024) -> str:
@@ -833,6 +883,7 @@ def build_prescan_media_info(file_path: Path) -> Optional[MediaFileInfo]:
                 exact_fps=exact_fps,
                 width=width,
                 height=height,
+                file_size_bytes=safe_file_size_bytes(file_path),
             )
 
         if ext in PHOTO_EXTENSIONS:
@@ -854,6 +905,7 @@ def build_prescan_media_info(file_path: Path) -> Optional[MediaFileInfo]:
                 brand=normalize_brand_name(brand_detection.brand),
                 brand_detection_method=brand_detection.method,
                 brand_detection_reason=brand_detection.reason,
+                file_size_bytes=safe_file_size_bytes(file_path),
             )
     except Exception:
         return None
@@ -1290,36 +1342,16 @@ def scan_footage_inventory(project_root: Path) -> Tuple[Dict[str, bool], Dict[st
     Returns (brand_imported, brand_breakdown, total_video_count).
     brand_breakdown[brand][(resolution, fps)] = file_count
     """
-    footage_root = project_root / "01_Footage"
     brand_imported: Dict[str, bool] = {}
     brand_breakdown: Dict[str, Dict[Tuple[str, str], int]] = {}
     total_videos = 0
 
-    if not footage_root.is_dir():
-        return brand_imported, brand_breakdown, total_videos
-
-    for brand_dir in sorted(footage_root.iterdir(), key=lambda p: p.name.lower()):
-        if not brand_dir.is_dir():
-            continue
-        brand_name = brand_dir.name
-        brand_total = 0
-        breakdown: Dict[Tuple[str, str], int] = {}
-
-        for resolution_dir in brand_dir.iterdir():
-            if not resolution_dir.is_dir():
-                continue
-            for fps_dir in resolution_dir.iterdir():
-                if not fps_dir.is_dir():
-                    continue
-                count = count_files_with_extensions(fps_dir, VIDEO_EXTENSIONS)
-                if count > 0:
-                    breakdown[(resolution_dir.name, fps_dir.name)] = count
-                    brand_total += count
-
-        brand_imported[brand_name] = brand_total > 0
-        brand_breakdown[brand_name] = breakdown
-        if brand_total > 0:
-            total_videos += brand_total
+    for _, brand, resolution, fps in iter_project_footage_videos(project_root):
+        key = (resolution, fps)
+        breakdown = brand_breakdown.setdefault(brand, {})
+        breakdown[key] = breakdown.get(key, 0) + 1
+        brand_imported[brand] = True
+        total_videos += 1
 
     return brand_imported, brand_breakdown, total_videos
 
@@ -1388,30 +1420,13 @@ def scan_brand_photo_counts(project_root: Path) -> Dict[str, int]:
 
 def build_project_dated_video_specs(project_root: Path) -> Dict[Tuple[str, str, str], int]:
     """Build VIDEO SPECS rows from on-disk project footage (MM-DD | brand | spec)."""
-    footage_root = project_root / "01_Footage"
     dated_specs: Dict[Tuple[str, str, str], int] = {}
-    if not footage_root.is_dir():
-        return dated_specs
 
-    for brand_dir in sorted(footage_root.iterdir(), key=lambda p: p.name.lower()):
-        if not brand_dir.is_dir():
-            continue
-        brand = brand_dir.name
-        for resolution_dir in brand_dir.iterdir():
-            if not resolution_dir.is_dir():
-                continue
-            for fps_dir in resolution_dir.iterdir():
-                if not fps_dir.is_dir():
-                    continue
-                spec_label = format_video_spec_label(resolution_dir.name, fps_dir.name)
-                for file_path in fps_dir.iterdir():
-                    if not file_path.is_file():
-                        continue
-                    if file_path.suffix.lower() not in VIDEO_EXTENSIONS:
-                        continue
-                    date_label = parse_shoot_date_mmdd_from_file(file_path)
-                    key = (date_label, brand, spec_label)
-                    dated_specs[key] = dated_specs.get(key, 0) + 1
+    for file_path, brand, resolution, fps in iter_project_footage_videos(project_root):
+        spec_label = format_video_spec_label(resolution, fps)
+        date_label = parse_shoot_date_mmdd_from_file(file_path)
+        key = (date_label, brand, spec_label)
+        dated_specs[key] = dated_specs.get(key, 0) + 1
 
     return dated_specs
 
@@ -1560,6 +1575,57 @@ def validate_existing_project_structure(project_root: Path) -> None:
         )
 
 
+def is_momentfix_project_root(project_root: Path) -> bool:
+    """Return True when the folder matches the Momentfix project layout."""
+    try:
+        validate_existing_project_structure(project_root)
+        return True
+    except ValueError:
+        return False
+
+
+def resolve_momentfix_project_root(candidate: Path) -> Optional[Path]:
+    """
+    Resolve a user-selected folder to the actual Momentfix project root.
+    Accepts either the project folder itself or a destination master folder
+    that contains exactly one valid project child.
+    """
+    if not candidate.exists() or not candidate.is_dir():
+        return None
+    if is_momentfix_project_root(candidate):
+        return candidate
+
+    child_projects = discover_momentfix_projects(candidate)
+    if len(child_projects) == 1:
+        return child_projects[0]
+    return None
+
+
+def iter_project_footage_videos(
+    project_root: Path,
+) -> Iterable[Tuple[Path, str, str, str]]:
+    """
+    Yield (file_path, brand, resolution, fps) for every video under 01_Footage.
+    Supports Momentfix's nested layout and tolerates missing intermediate folders.
+    """
+    footage_root = project_root / "01_Footage"
+    if not footage_root.is_dir():
+        return
+
+    for file_path in footage_root.rglob("*"):
+        if not file_path.is_file():
+            continue
+        if file_path.suffix.lower() not in VIDEO_EXTENSIONS:
+            continue
+
+        rel_parts = file_path.relative_to(footage_root).parts
+        folder_parts = rel_parts[:-1]
+        brand = folder_parts[0] if folder_parts else "Unknown"
+        resolution = folder_parts[1] if len(folder_parts) >= 2 else "FHD"
+        fps = folder_parts[2] if len(folder_parts) >= 3 else "30p"
+        yield file_path, brand, resolution, fps
+
+
 def choose_destination_subfolder(project_root: Path, info: MediaFileInfo) -> Path:
     """Resolve destination subfolder by media type, detected brand, and extension."""
     if info.media_type == "video":
@@ -1689,14 +1755,26 @@ def make_unique_destination(dest_dir: Path, preferred_name: str) -> Path:
         index += 1
 
 
-def copy_with_verification(source_path: Path, destination_path: Path) -> Tuple[bool, str]:
-    """Copy with metadata preservation and MD5 verification."""
+def copy_mode_label(verify_copy: bool) -> str:
+    """Return user-facing copy mode label for status and progress UI."""
+    mode = COPY_MODE_VERIFIED if verify_copy else COPY_MODE_FAST
+    return COPY_MODE_LABELS[mode]
+
+
+def copy_media_file(
+    source_path: Path,
+    destination_path: Path,
+    *,
+    verify_copy: bool,
+) -> Tuple[bool, str]:
+    """Copy with metadata preservation; optional MD5 verification."""
     try:
         shutil.copy2(source_path, destination_path)
+        if not verify_copy:
+            return True, "Copied (fast copy)"
         src_md5 = compute_md5(source_path)
         dst_md5 = compute_md5(destination_path)
         if src_md5 != dst_md5:
-            # Remove corrupted copy so reruns remain safe.
             try:
                 destination_path.unlink(missing_ok=True)
             except Exception:
@@ -1705,6 +1783,11 @@ def copy_with_verification(source_path: Path, destination_path: Path) -> Tuple[b
         return True, "Copied and verified"
     except Exception as exc:
         return False, f"Copy failed: {exc}"
+
+
+def copy_with_verification(source_path: Path, destination_path: Path) -> Tuple[bool, str]:
+    """Copy with metadata preservation and MD5 verification."""
+    return copy_media_file(source_path, destination_path, verify_copy=True)
 
 
 # -----------------------------
@@ -1760,6 +1843,7 @@ class MediaOrganizer:
             self.logger.info("Destination root: %s", self.config.destination_root)
         self.logger.info("Date range: %s to %s", self.config.start_date, self.config.end_date)
         self.logger.info("Max workers: %d", self.config.max_workers)
+        self.logger.info("Copy mode: %s", copy_mode_label(self.config.verify_copy))
 
         imported_count = 0
         try:
@@ -1777,7 +1861,11 @@ class MediaOrganizer:
                     self.logger.info("Imported Files Count: 0")
                     return
 
-                self.status_callback(f"Copying {len(filtered)} files from cache...")
+                mode_label = copy_mode_label(self.config.verify_copy)
+                self.status_callback(
+                    f"[{mode_label}] Copying {len(filtered)} files "
+                    f"({format_data_size(sum_media_pool_bytes(filtered))}) from cache..."
+                )
                 self.progress_callback(0.0)
                 imported_count = self.copy_files_multithreaded(
                     filtered,
@@ -1875,6 +1963,7 @@ class MediaOrganizer:
                         exact_fps=exact_fps,
                         width=width,
                         height=height,
+                        file_size_bytes=safe_file_size_bytes(path),
                     )
                 else:
                     creation_dt, brand_detection = extract_photo_metadata(path)
@@ -1886,6 +1975,7 @@ class MediaOrganizer:
                         brand=normalize_brand_name(brand_detection.brand),
                         brand_detection_method=brand_detection.method,
                         brand_detection_reason=brand_detection.reason,
+                        file_size_bytes=safe_file_size_bytes(path),
                     )
 
                 result.append(info)
@@ -1944,7 +2034,10 @@ class MediaOrganizer:
         success_count = 0
         failure_count = 0
 
-        self.status_callback(f"Copying {total} files...")
+        total_bytes = sum_media_pool_bytes(items)
+        size_label = format_data_size(total_bytes)
+        mode_label = copy_mode_label(self.config.verify_copy)
+        self.status_callback(f"[{mode_label}] Copying {total} files ({size_label})...")
 
         def work_one(info: MediaFileInfo) -> CopyTaskResult:
             started = time.time()
@@ -1965,7 +2058,11 @@ class MediaOrganizer:
                 self.config.camera_roll,
             )
             destination = make_unique_destination(dest_sub, preferred_name)
-            ok, msg = copy_with_verification(info.source_path, destination)
+            ok, msg = copy_media_file(
+                info.source_path,
+                destination,
+                verify_copy=self.config.verify_copy,
+            )
             return CopyTaskResult(
                 source_path=info.source_path,
                 destination_path=destination if ok else None,
@@ -2488,16 +2585,31 @@ class OrganizerApp(ctk.CTk):
         if snapshot is not None:
             self.dash_video_total.configure(text=str(snapshot.total_videos))
             self.dash_photos_summary.configure(text=self._format_photos_summary(snapshot))
+            target = self._resolve_dashboard_target()
+            if target is not None:
+                project_bytes = compute_project_media_bytes(target[0])
+                self.dash_total_size.configure(text=format_data_size(project_bytes))
+            else:
+                self.dash_total_size.configure(text="—")
             return
 
         if self.dashboard_view_mode == DASH_VIEW_SOURCE:
             video_total = sum(entry.video_count for entry in self.detected_brand_stats.values())
+            file_total = len(self.valid_files_pool)
+            total_bytes = sum_media_pool_bytes(self.valid_files_pool)
             self.dash_video_total.configure(text=str(video_total))
             self.dash_photos_summary.configure(text=self._format_photos_summary())
+            if file_total:
+                self.dash_total_size.configure(
+                    text=f"{format_data_size(total_bytes)} · {file_total} files"
+                )
+            else:
+                self.dash_total_size.configure(text="0 B")
             return
 
         self.dash_video_total.configure(text="0")
         self.dash_photos_summary.configure(text="RAW 0 · JPEG 0")
+        self.dash_total_size.configure(text="0 B")
 
     def _update_dashboard_view_tab_styles(self) -> None:
         is_project = self.dashboard_view_mode == DASH_VIEW_PROJECT
@@ -2531,6 +2643,11 @@ class OrganizerApp(ctk.CTk):
     def _refresh_project_library_view(self) -> None:
         target = self._resolve_dashboard_target()
         if target is None:
+            if (
+                self.project_mode_var.get() == PROJECT_MODE_IMPORT_EXISTING
+                and self.existing_project_entry.get().strip()
+            ):
+                self.dash_project_value.configure(text="Project folder not recognized")
             self._set_dashboard_empty()
             return
 
@@ -2762,7 +2879,8 @@ class OrganizerApp(ctk.CTk):
         if brands:
             brand_text = ", ".join(brands)
             self._append_log(
-                f"Detected brands in date range: {brand_text} ({len(filtered_pool)} files cached)"
+                f"Detected brands in date range: {brand_text} "
+                f"({len(filtered_pool)} files, {format_data_size(sum_media_pool_bytes(filtered_pool))} cached)"
             )
         else:
             self._append_log("Pre-scan complete: no media files in selected date range.")
@@ -3276,9 +3394,30 @@ class OrganizerApp(ctk.CTk):
         self.thread_option.grid(row=1, column=0, sticky="ew")
         row += 1
 
+        copy_mode_row = ctk.CTkFrame(config_card, fg_color="transparent")
+        copy_mode_row.grid(row=row, column=0, columnspan=3, sticky="ew", padx=pad_x, pady=(0, 8))
+        copy_mode_row.grid_columnconfigure(0, weight=1)
+
+        self.verify_copy_var = tk.BooleanVar(value=False)
+        self.verify_copy_switch = ctk.CTkSwitch(
+            copy_mode_row,
+            text="Verified Copy (MD5 integrity check)",
+            variable=self.verify_copy_var,
+            command=self._update_copy_mode_indicator,
+            font=self._ui_font(11),
+            text_color=UI_TEXT_PRIMARY,
+            fg_color="#444444",
+            progress_color=UI_ACCENT,
+            button_color=UI_TEXT_MUTED,
+            button_hover_color=UI_ACCENT,
+        )
+        self.verify_copy_switch.pack(anchor="w")
+        row += 1
+
         progress_card = self._card_frame(config_card, fg_color=UI_BG_INPUT)
         progress_card.grid(row=row, column=0, columnspan=3, sticky="ew", padx=pad_x, pady=(6, 10))
         progress_card.grid_columnconfigure(0, weight=1)
+        progress_card.grid_columnconfigure(1, weight=0)
         row += 1
 
         self.status_label = ctk.CTkLabel(
@@ -3289,7 +3428,17 @@ class OrganizerApp(ctk.CTk):
             anchor="w",
             justify="left",
         )
-        self.status_label.grid(row=0, column=0, sticky="w", padx=14, pady=(12, 8))
+        self.status_label.grid(row=0, column=0, sticky="w", padx=14, pady=(12, 4))
+
+        self.copy_mode_indicator = ctk.CTkLabel(
+            progress_card,
+            text="Copy Mode: Fast Copy",
+            font=self._ui_font(10, "bold"),
+            text_color=UI_ACCENT,
+            anchor="e",
+        )
+        self.copy_mode_indicator.grid(row=0, column=1, sticky="e", padx=14, pady=(12, 4))
+        self._update_copy_mode_indicator()
 
         self.progress = ctk.CTkProgressBar(
             progress_card,
@@ -3447,13 +3596,14 @@ class OrganizerApp(ctk.CTk):
 
         stats_row = ctk.CTkFrame(panel, fg_color="transparent")
         stats_row.grid(row=dash_row, column=0, sticky="ew", padx=10, pady=6)
-        stats_row.grid_columnconfigure((0, 1), weight=1)
+        stats_row.grid_columnconfigure((0, 1, 2), weight=1)
         dash_row += 1
 
         for col_idx, (title, color, attr) in enumerate(
             [
                 ("VIDEO", UI_SUCCESS, "dash_video_total"),
                 ("PHOTOS (RAW/JPEG)", UI_ACCENT, "dash_photos_summary"),
+                ("TOTAL SIZE", UI_TEXT_PRIMARY, "dash_total_size"),
             ]
         ):
             stat_card = self._card_frame(stats_row, fg_color=UI_BG_INPUT)
@@ -3461,7 +3611,7 @@ class OrganizerApp(ctk.CTk):
                 row=0,
                 column=col_idx,
                 sticky="nsew",
-                padx=(0 if col_idx == 0 else 4, 0 if col_idx == 1 else 0),
+                padx=(0 if col_idx == 0 else 4, 0 if col_idx == 2 else 0),
             )
             ctk.CTkLabel(
                 stat_card,
@@ -3481,6 +3631,7 @@ class OrganizerApp(ctk.CTk):
 
         self.dash_video_total.configure(text="0")
         self.dash_photos_summary.configure(text="RAW 0 · JPEG 0")
+        self.dash_total_size.configure(text="0 B")
 
         spec_card = self._card_frame(panel, fg_color=UI_BG_INPUT)
         spec_card.grid(row=dash_row, column=0, sticky="nsew", padx=10, pady=(6, 6))
@@ -4102,20 +4253,20 @@ class OrganizerApp(ctk.CTk):
             path_text = self.existing_project_entry.get().strip()
             if not path_text:
                 return None
-            project_root = Path(path_text)
-            if project_root.is_dir():
-                return project_root, project_root.name
-            return None
+            project_root = resolve_momentfix_project_root(Path(path_text))
+            if project_root is None:
+                return None
+            return project_root, project_root.name
 
         destination = self.destination_entry.get().strip()
         project_name = self.project_name_entry.get().strip()
         safe_name = re.sub(r'[\\/:*?"<>|]+', "_", project_name).strip()
         if not destination or not safe_name:
             return None
-        project_root = Path(destination) / safe_name
-        if project_root.is_dir():
-            return project_root, safe_name
-        return None
+        project_root = resolve_momentfix_project_root(Path(destination) / safe_name)
+        if project_root is None:
+            return None
+        return project_root, project_root.name
 
     def refresh_project_dashboard_panel(self, snapshot: Optional[ProjectDashboardSnapshot] = None) -> None:
         """Refresh project library snapshot; UI updates only in project view mode."""
@@ -4233,16 +4384,42 @@ class OrganizerApp(ctk.CTk):
 
     def _choose_existing_project(self) -> None:
         selected = filedialog.askdirectory(title="Select existing project folder")
-        if selected:
-            self.existing_project_entry.delete(0, "end")
-            self.existing_project_entry.insert(0, selected)
-            self._set_dashboard_view_mode(DASH_VIEW_PROJECT)
+        if not selected:
+            return
+
+        selected_path = Path(selected)
+        project_root = resolve_momentfix_project_root(selected_path)
+        if project_root is None:
+            messagebox.showwarning(
+                APP_TITLE,
+                "Could not find a valid Momentfix project folder.\n\n"
+                "Select the project folder that contains 01_Footage, 02_Photos, etc.\n"
+                "Or select a destination master folder with exactly one project inside.",
+            )
+            return
+
+        self.project_mode_var.set(PROJECT_MODE_IMPORT_EXISTING)
+        self.existing_project_entry.delete(0, "end")
+        self.existing_project_entry.insert(0, str(project_root))
+        if project_root != selected_path:
+            self._append_log(
+                f"Resolved project root: {project_root} (from selected folder {selected_path})"
+            )
+        self._on_project_mode_changed()
+        self._append_log(f"Loaded existing project for dashboard: {project_root}")
 
     def _append_log(self, text: str) -> None:
         self.log_text.configure(state="normal")
         self.log_text.insert("end", text + "\n")
         self.log_text.see("end")
         self.log_text.configure(state="disabled")
+
+    def _update_copy_mode_indicator(self) -> None:
+        if not hasattr(self, "copy_mode_indicator"):
+            return
+        verify_copy = bool(self.verify_copy_var.get())
+        mode_label = copy_mode_label(verify_copy)
+        self.copy_mode_indicator.configure(text=f"Copy Mode: {mode_label}")
 
     def _set_status(self, text: str) -> None:
         self.status_label.configure(text=text)
@@ -4272,6 +4449,7 @@ class OrganizerApp(ctk.CTk):
 
         max_workers = int(self.thread_option.get())
         camera_roll = sanitize_camera_roll(self.camera_roll_option.get())
+        verify_copy = bool(self.verify_copy_var.get())
 
         if project_mode == PROJECT_MODE_CREATE_NEW:
             project_name = self.project_name_entry.get().strip()
@@ -4299,14 +4477,19 @@ class OrganizerApp(ctk.CTk):
                 end_date=end_date,
                 max_workers=max_workers,
                 camera_roll=camera_roll,
+                verify_copy=verify_copy,
             )
 
         existing_project = self.existing_project_entry.get().strip()
         if not existing_project:
             raise ValueError("Existing project folder is required.")
 
-        existing_project_path = Path(existing_project)
-        validate_existing_project_structure(existing_project_path)
+        existing_project_path = resolve_momentfix_project_root(Path(existing_project))
+        if existing_project_path is None:
+            raise ValueError(
+                "Existing project folder is not a valid Momentfix project.\n"
+                "Select the folder containing 01_Footage, 02_Photos, etc."
+            )
 
         return OrganizerConfig(
             project_mode=PROJECT_MODE_IMPORT_EXISTING,
@@ -4317,6 +4500,7 @@ class OrganizerApp(ctk.CTk):
             end_date=end_date,
             max_workers=max_workers,
             camera_roll=camera_roll,
+            verify_copy=verify_copy,
             existing_project_path=existing_project_path,
         )
 
@@ -4354,7 +4538,10 @@ class OrganizerApp(ctk.CTk):
         self._set_progress(0.0)
         self.start_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
-        self._set_status("Starting organizer...")
+        self._update_copy_mode_indicator()
+        self._set_status(
+            f"Starting organizer... [{copy_mode_label(config.verify_copy)}]"
+        )
 
         def progress_callback(value: float) -> None:
             self._ui_queue.put(("progress", value))
