@@ -14,8 +14,23 @@ import java.io.IOException
 sealed class ExportError : Exception() {
     data object NoPicks : ExportError()
     data object DestinationUnavailable : ExportError()
+    data class InsufficientSpace(val neededBytes: Long, val availableBytes: Long?) : ExportError() {
+        override val message: String
+            get() {
+                val needMb = neededBytes / (1024.0 * 1024.0)
+                return if (availableBytes != null) {
+                    val availMb = availableBytes / (1024.0 * 1024.0)
+                    "Not enough space. Need ~%.0f MB, about %.0f MB free.".format(needMb, availMb)
+                } else {
+                    "Not enough space. Need ~%.0f MB.".format(needMb)
+                }
+            }
+    }
     data class CopyFailed(val fileName: String, val reason: String) : ExportError()
-    data class PartialFailure(val succeeded: Int, val failed: List<String>) : ExportError()
+    data class PartialFailure(val succeeded: Int, val failed: List<String>) : ExportError() {
+        override val message: String
+            get() = "Copied $succeeded file(s); ${failed.size} failed: ${failed.joinToString()}"
+    }
 }
 
 data class ExportProgress(
@@ -42,6 +57,14 @@ class ExportService(
         val destRoot = DocumentFile.fromTreeUri(context, exportTreeUri)
         if (destRoot == null || !destRoot.exists() || !destRoot.canWrite()) {
             return@withContext Result.failure(ExportError.DestinationUnavailable)
+        }
+
+        val needed = picks.sumOf { it.fileSize }
+        val available = context.cacheDir.usableSpace // best-effort; SAF trees rarely expose free bytes
+        if (available in 1 until needed) {
+            return@withContext Result.failure(
+                ExportError.InsufficientSpace(neededBytes = needed, availableBytes = available)
+            )
         }
 
         var succeeded = 0

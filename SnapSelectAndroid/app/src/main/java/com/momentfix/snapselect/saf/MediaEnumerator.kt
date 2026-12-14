@@ -41,6 +41,7 @@ class MediaEnumerator(
         val photos = ArrayList<PhotoRecord>(512)
         var scanned = 0
         var skipped = 0
+        var pendingEmit = false
         val batchBuffer = ArrayList<PhotoRecord>(ConcurrencyLimits.ENUMERATION_BATCH_SIZE)
 
         suspend fun emit(finished: Boolean) {
@@ -112,10 +113,20 @@ class MediaEnumerator(
                             documentUri = docUri.toString(),
                         )
                     )
+                    if (batchBuffer.size >= ConcurrencyLimits.ENUMERATION_BATCH_SIZE) {
+                        photos.addAll(batchBuffer)
+                        batchBuffer.clear()
+                        // Defer emit until after cursor closes (suspend not allowed in use block path below).
+                        pendingEmit = true
+                    }
                 }
             }
 
-            if (batchBuffer.size >= ConcurrencyLimits.ENUMERATION_BATCH_SIZE) {
+            if (pendingEmit) {
+                pendingEmit = false
+                emit(finished = false)
+            } else if (batchBuffer.isNotEmpty() && photos.size + batchBuffer.size >= 32 && photos.isEmpty()) {
+                // First paint ASAP so grid isn't empty during deep DCIM walks.
                 photos.addAll(batchBuffer)
                 batchBuffer.clear()
                 emit(finished = false)

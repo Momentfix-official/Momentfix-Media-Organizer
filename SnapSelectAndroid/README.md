@@ -1,8 +1,10 @@
 # SnapSelect (Android)
 
-Kotlin + Jetpack Compose MVP spikes for Galaxy **Z Flip6** (USB-OTG SD → CR3/JPEG select → PICK copy → Lightroom Mobile).
+Kotlin + Jetpack Compose MVP for Galaxy **Z Flip6** (USB-OTG SD → CR3/JPEG select → compare → PICK copy → Lightroom Mobile).
 
 Lives beside the existing Python desktop organizer and the iOS `SnapSelect/` tree (PR #1). This module does **not** modify those apps.
+
+**Version:** `0.2.0-mvp` — grid/filter/sort, Room persistence, fullscreen viewer, 2-up compare, export + LR handoff UI.
 
 ## Open in Android Studio (Windows)
 
@@ -16,17 +18,18 @@ Lives beside the existing Python desktop organizer and the iOS `SnapSelect/` tre
 minSdk 29 · targetSdk/compileSdk 35 · JVM 17
 ```
 
-## Spike coverage (in-app)
+## Feature coverage (in-app)
 
-| Spike | Code | Device needed |
-|-------|------|---------------|
-| SAF / OTG tree + persistable URI | `saf/FolderAccessService.kt`, `saf/MediaEnumerator.kt`, `data/UriStore.kt` | Flip6 + USB-OTG SD |
-| CR3/JPEG whitelist, MP4 skip, progressive ~3000 | `MediaEnumerator` + `model/MediaKind.kt` | Flip6 DCIM preferred |
-| Embedded CR3 preview | `preview/Cr3PreviewExtractor.kt`, `PreviewRepository.kt` | Real R8/R10 CR3 |
-| Export folder persist + PICK byte copy | `export/ExportService.kt` | Flip6 storage |
-| LR handoff path | UI hint only — **device smoke pending** | Flip6 + LR Mobile |
+| Area | Code | Device needed |
+|------|------|---------------|
+| SAF / OTG tree + persistable URI | `saf/`, `data/UriStore.kt` | Flip6 + USB-OTG SD |
+| Progressive CR3/JPEG enum + filters/sort | `MediaEnumerator`, `LibraryFilter` | Flip6 DCIM preferred |
+| Embedded CR3 preview + thumbnails | `preview/` | Real R8/R10 CR3 |
+| Viewer / Compare / Pick-Reject | `ui/ViewerScreen.kt`, `CompareScreen.kt` | Flip6 UX |
+| Room persistence | `data/db/`, `SessionRepository` | Relaunch / unplug |
+| Export + LR handoff UI | `export/`, `ui/LrHandoffScreen.kt` | Flip6 + LR Mobile (**path TBD**) |
 
-Unit tests (no device): `./gradlew :app:testDebugUnitTest` — covers whitelist + synthetic CR3 JPEG extract.
+Unit tests: `./gradlew :app:testDebugUnitTest`
 
 ## Manual smoke (Flip6)
 
