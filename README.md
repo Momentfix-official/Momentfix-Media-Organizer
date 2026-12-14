@@ -314,3 +314,9 @@ Sidecar / cache extensions (`.thm`, `.xml`, `.xmp`, …) are skipped automatical
 ---
 
 
+
+---
+
+## SnapSelect (Android)
+
+Native Kotlin/Compose select app spikes live in [`SnapSelectAndroid/`](./SnapSelectAndroid/). Open that folder in Android Studio on Windows. Does not change this Python desktop organizer.
