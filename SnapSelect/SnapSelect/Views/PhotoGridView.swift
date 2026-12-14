@@ -42,15 +42,19 @@ struct PhotoGridView: View {
         }
         .background(Color(white: 0.07).ignoresSafeArea())
         .overlay {
-            if case .exporting = model.phase {
+            if case .exporting = model.phase, !model.showExportSheet {
                 ExportOverlay()
             }
             if case .exportDone(let copied, let pathHint) = model.phase {
-                ExportDoneOverlay(copied: copied, pathHint: pathHint)
+                LightroomHandoffView(copied: copied, pathHint: pathHint)
             }
         }
         .fullScreenCover(isPresented: $model.isViewerPresented) {
             ViewerView()
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $model.showExportSheet) {
+            ExportSheetView()
                 .environmentObject(model)
         }
     }
@@ -192,17 +196,16 @@ struct PhotoGridView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Export PICK originals")
                     .font(.subheadline.weight(.semibold))
-                Text(
-                    model.useDefaultExportFolder
-                        ? DefaultExportFolder.displayPathHint
-                        : "Remembered export folder"
-                )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                Text(model.exportFolderDisplayName)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
             Spacer()
+            Button("Change") { model.showExportPicker = true }
+                .font(.caption)
             Button("Export \(model.pickCount)") {
-                model.runExport()
+                model.openExportSheet()
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
@@ -352,39 +355,3 @@ struct ExportOverlay: View {
     }
 }
 
-struct ExportDoneOverlay: View {
-    @EnvironmentObject private var model: AppModel
-    let copied: Int
-    let pathHint: String
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.55).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Copied \(copied) PICK file(s)")
-                    .font(.title3.bold())
-                Text(pathHint)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text("SD is unchanged. Next in Lightroom Mobile:")
-                    .font(.footnote)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("1. Add Photos → Files")
-                    Text("2. Open the folder above")
-                    Text("3. Import CR3 / JPEG")
-                }
-                .font(.footnote.monospaced())
-                Button("Done") {
-                    model.phase = .browsing
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-                .frame(maxWidth: .infinity)
-            }
-            .padding(24)
-            .frame(maxWidth: 420)
-            .background(Color(white: 0.12))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-        }
-    }
-}

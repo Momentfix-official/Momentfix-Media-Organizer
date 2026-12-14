@@ -26,8 +26,11 @@ final class AppModel: ObservableObject {
     @Published var exportProgress: ExportProgress?
     @Published var showSourcePicker = false
     @Published var showExportPicker = false
+    @Published var showExportSheet = false
     @Published var useDefaultExportFolder = true
     @Published var isSourceOnline = false
+    @Published var exportFolderDisplayName: String = DefaultExportFolder.displayPathHint
+    @Published var lastExportError: String?
 
     // Browse / select
     @Published var filter: LibraryFilter = .all
@@ -36,6 +39,11 @@ final class AppModel: ObservableObject {
     // Viewer
     @Published var isViewerPresented = false
     @Published var viewerIndex: Int = 0
+
+    // Compare — left is anchor (current); right is neighbor
+    @Published var isComparePresented = false
+    @Published var compareLeftID: String?
+    @Published var compareRightID: String?
 
     private let bookmarks = BookmarkStore()
     private let folderAccess = FolderAccessService.shared
@@ -49,6 +57,7 @@ final class AppModel: ObservableObject {
     var pickCount: Int { photos.filter { $0.state == .pick }.count }
     var rejectCount: Int { photos.filter { $0.state == .reject }.count }
     var unsetCount: Int { photos.filter { $0.state == .unset }.count }
+    var pickPhotos: [PhotoRecord] { photos.filter { $0.state == .pick }.sorted(by: sort.areInOrder) }
 
     /// Filtered + sorted view used by grid and viewer navigation.
     var visiblePhotos: [PhotoRecord] {
@@ -313,11 +322,92 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: - Compare
+    // Entry rule (fixed): current + neighbor. Prefer next; else previous.
+    // Documented in internal/mvp-progress.md.
+
+    var canOpenCompare: Bool {
+        let list = viewerPhotos
+        guard list.indices.contains(viewerIndex) else { return false }
+        return list.count >= 2
+    }
+
+    var compareLeftPhoto: PhotoRecord? {
+        guard let id = compareLeftID else { return nil }
+        return photos.first(where: { $0.id == id })
+    }
+
+    var compareRightPhoto: PhotoRecord? {
+        guard let id = compareRightID else { return nil }
+        return photos.first(where: { $0.id == id })
+    }
+
+    func openCompareFromViewer() {
+        let list = viewerPhotos
+        guard list.indices.contains(viewerIndex), list.count >= 2 else { return }
+        let left = list[viewerIndex]
+        let right: PhotoRecord
+        if list.indices.contains(viewerIndex + 1) {
+            right = list[viewerIndex + 1]
+        } else {
+            right = list[viewerIndex - 1]
+        }
+        compareLeftID = left.id
+        compareRightID = right.id
+        isComparePresented = true
+    }
+
+    func canCompareShift(towardNext: Bool) -> Bool {
+        let list = viewerPhotos
+        guard
+            let leftID = compareLeftID,
+            let leftIdx = list.firstIndex(where: { $0.id == leftID }),
+            let rightID = compareRightID,
+            let rightIdx = list.firstIndex(where: { $0.id == rightID })
+        else { return false }
+
+        if towardNext {
+            let candidate = max(leftIdx, rightIdx) + 1
+            return list.indices.contains(candidate)
+        } else {
+            let candidate = min(leftIdx, rightIdx) - 1
+            return list.indices.contains(candidate)
+        }
+    }
+
+    /// Move the neighbor (right) while keeping the anchor (left) fixed when possible.
+    func compareShiftNeighbor(towardNext: Bool) {
+        let list = viewerPhotos
+        guard
+            let leftID = compareLeftID,
+            let leftIdx = list.firstIndex(where: { $0.id == leftID })
+        else { return }
+
+        guard let rightID = compareRightID,
+              let rightIdx = list.firstIndex(where: { $0.id == rightID })
+        else { return }
+
+        let nextRight: Int
+        if towardNext {
+            nextRight = max(leftIdx, rightIdx) + 1
+        } else {
+            nextRight = min(leftIdx, rightIdx) - 1
+        }
+        guard list.indices.contains(nextRight), list[nextRight].id != leftID else { return }
+        compareRightID = list[nextRight].id
+    }
+
     // MARK: - Export (spike-export-bookmark)
 
     func prepareDefaultExportIfNeeded() async {
-        if await bookmarks.loadBookmark(for: .exportFolder) != nil {
+        if let existing = await bookmarks.loadBookmark(for: .exportFolder) {
             useDefaultExportFolder = false
+            if let scoped = try? folderAccess.resolve(bookmark: existing) {
+                exportFolderDisplayName = scoped.url.lastPathComponent
+                scoped.stopAccessing()
+            } else {
+                exportFolderDisplayName = "Remembered export folder"
+            }
             return
         }
         do {
@@ -329,9 +419,27 @@ final class AppModel: ObservableObject {
                 session = s
             }
             useDefaultExportFolder = true
+            exportFolderDisplayName = DefaultExportFolder.displayPathHint
             logSpike("spike-export-bookmark: default \(DefaultExportFolder.displayPathHint) prepared.")
         } catch {
             logSpike("default export folder failed: \(error.localizedDescription)")
+        }
+    }
+
+    func useDefaultExportDestination() async {
+        do {
+            _ = try DefaultExportFolder.ensureDefaultDirectory()
+            let data = try DefaultExportFolder.makeDefaultBookmark()
+            try await bookmarks.saveBookmark(data, for: .exportFolder)
+            if var s = session {
+                s.exportFolderBookmark = data
+                session = s
+            }
+            useDefaultExportFolder = true
+            exportFolderDisplayName = DefaultExportFolder.displayPathHint
+            logSpike("spike-export-bookmark: reset to default \(DefaultExportFolder.displayPathHint).")
+        } catch {
+            lastExportError = error.localizedDescription
         }
     }
 
@@ -346,26 +454,40 @@ final class AppModel: ObservableObject {
                 session = s
             }
             useDefaultExportFolder = false
+            exportFolderDisplayName = url.path
             logSpike("spike-export-bookmark: export folder set to “\(url.lastPathComponent)”.")
         } catch {
             statusMessage = error.localizedDescription
+            lastExportError = error.localizedDescription
             logSpike("spike-export-bookmark: set export folder failed — \(error.localizedDescription)")
         }
     }
 
+    func openExportSheet() {
+        lastExportError = nil
+        showExportSheet = true
+    }
+
     func runExport() {
+        guard pickCount > 0 else {
+            lastExportError = ExportError.noPicks.localizedDescription
+            return
+        }
         guard let source = sourceScoped, isSourceOnline else {
-            phase = .sourceUnavailable("Source folder not available. Reconnect SD and re-open.")
+            lastExportError = "Source folder not available. Reconnect SD and re-open."
+            phase = .sourceUnavailable(lastExportError ?? "")
             return
         }
         guard folderAccess.isReachable(source) else {
             isSourceOnline = false
-            phase = .sourceUnavailable(FolderAccessError.volumeUnavailable.errorDescription ?? "SD gone")
+            lastExportError = FolderAccessError.volumeUnavailable.errorDescription
+            phase = .sourceUnavailable(lastExportError ?? "SD gone")
             logSpike("spike-sd-bookmark: export aborted — SD disconnected.")
             return
         }
 
         phase = .exporting
+        lastExportError = nil
         Task {
             var dest: ScopedFolder?
             defer { dest?.stopAccessing() }
@@ -380,6 +502,12 @@ final class AppModel: ObservableObject {
 
                 let root = source.url
                 let destURL = dest!.url
+                if useDefaultExportFolder {
+                    exportFolderDisplayName = DefaultExportFolder.displayPathHint
+                } else {
+                    exportFolderDisplayName = destURL.path
+                }
+
                 let photoSnapshot = photos
                 try exportService.exportPicks(
                     photos: photoSnapshot,
@@ -392,17 +520,22 @@ final class AppModel: ObservableObject {
                     }
                 )
                 let count = photoSnapshot.filter { $0.state == .pick }.count
-                let hint = useDefaultExportFolder
-                    ? DefaultExportFolder.displayPathHint
-                    : destURL.lastPathComponent
+                let hint = exportFolderDisplayName
+                showExportSheet = false
                 phase = .exportDone(copied: count, pathHint: hint)
                 logSpike("spike-export-bookmark: copied \(count) PICK original(s) to \(hint).")
             } catch {
+                lastExportError = error.localizedDescription
                 statusMessage = error.localizedDescription
                 phase = .browsing
                 logSpike("spike-export-bookmark: export failed — \(error.localizedDescription)")
             }
         }
+    }
+
+    func dismissExportDone() {
+        phase = .browsing
+        exportProgress = nil
     }
 
     // MARK: - Images

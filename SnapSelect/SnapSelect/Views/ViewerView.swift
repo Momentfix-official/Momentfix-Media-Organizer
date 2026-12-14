@@ -48,15 +48,23 @@ struct ViewerView: View {
             // Prefetch neighbors for snappy swipe.
             Task { await model.prefetchViewerNeighbors() }
         }
+        .fullScreenCover(isPresented: $model.isComparePresented) {
+            CompareView()
+                .environmentObject(model)
+        }
     }
 
     @ViewBuilder
     private func photoStage(photo: PhotoRecord, size: CGSize) -> some View {
         ZStack {
             if let image {
-                ZoomableImageView(image: image, onZoomChange: { scale in
-                    zoomScale = scale
-                })
+                ZoomableImageView(
+                    image: image,
+                    sharedZoom: zoomScale,
+                    onZoomChange: { scale in
+                        zoomScale = scale
+                    }
+                )
                 .offset(x: dragOffset)
                 .gesture(navigationDrag(size: size))
             } else {
@@ -174,9 +182,18 @@ struct ViewerView: View {
 
             Spacer()
 
-            if let photo {
-                SelectBadge(state: photo.state)
+            Button {
+                model.openCompareFromViewer()
+            } label: {
+                Text("Compare")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(model.canOpenCompare ? Color.orange : Color.white.opacity(0.15))
+                    .foregroundStyle(model.canOpenCompare ? .black : .white.opacity(0.4))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
             }
+            .disabled(!model.canOpenCompare)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -187,7 +204,7 @@ struct ViewerView: View {
     }
 
     private var actionBar: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 16) {
             Button {
                 model.viewerGoPrevious()
             } label: {
@@ -202,7 +219,7 @@ struct ViewerView: View {
                 } label: {
                     Text(photo.state == .pick ? "Unpick" : "PICK")
                         .font(.headline)
-                        .padding(.horizontal, 22)
+                        .padding(.horizontal, 20)
                         .padding(.vertical, 12)
                         .background(photo.state == .pick ? Color.orange : Color.white.opacity(0.15))
                         .foregroundStyle(photo.state == .pick ? .black : .white)
@@ -214,12 +231,14 @@ struct ViewerView: View {
                 } label: {
                     Text(photo.state == .reject ? "Undo Reject" : "REJECT")
                         .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .background(Color.red.opacity(0.75))
                         .foregroundStyle(.white)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
+
+                SelectBadge(state: photo.state)
             }
 
             Button {

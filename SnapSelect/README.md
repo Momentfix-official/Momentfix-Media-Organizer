@@ -30,8 +30,9 @@ This folder is the SnapSelect MVP scaffold and technical spikes. The repo root s
 | Thumbnails | Lazy grid, disk/memory cache, retry, concurrency caps |
 | Viewer | Fullscreen swipe, pinch zoom/pan (`UIScrollView`), counter, filmstrip |
 | Pick/Reject | Filters, badges, sandbox session JSON persistence (offline keep) |
-| Export | Bookmark + default On My iPad / SnapSelect / PICK |
-| Compare | Not yet |
+| Compare | 2-up synced zoom; entry = current + neighbor (prefer next); per-panel PICK |
+| Export | Sheet + remembered/default folder + progress/errors |
+| LR handoff | Post-export Add Photos → Files checklist |
 
 Progressive loading for ~3000 CR3: metadata first, visible-cell thumbnails, concurrency caps — see `MediaEnumerator`, `ThumbnailService`, `ConcurrencyLimits`.
 

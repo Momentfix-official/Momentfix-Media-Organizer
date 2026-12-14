@@ -1,12 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// UIScrollView-backed pinch zoom + pan. While zoomed, scrolling pans (nav swipe should be off).
+/// UIScrollView-backed pinch zoom + pan.
+/// `sharedZoom` lets Compare drive the same scale on both panels.
 struct ZoomableImageView: UIViewRepresentable {
     let image: UIImage?
+    var sharedZoom: CGFloat = 1
     var minZoom: CGFloat = 1
     var maxZoom: CGFloat = 6
     var onZoomChange: ((CGFloat) -> Void)?
+    /// When false, double-tap zoom is disabled (Compare uses explicit controls).
+    var allowsDoubleTapZoom: Bool = true
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onZoomChange: onZoomChange)
@@ -33,6 +37,7 @@ struct ZoomableImageView: UIViewRepresentable {
 
         let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
+        doubleTap.isEnabled = allowsDoubleTapZoom
         scroll.addGestureRecognizer(doubleTap)
         context.coordinator.doubleTap = doubleTap
 
@@ -41,15 +46,26 @@ struct ZoomableImageView: UIViewRepresentable {
 
     func updateUIView(_ scroll: UIScrollView, context: Context) {
         context.coordinator.onZoomChange = onZoomChange
+        context.coordinator.doubleTap?.isEnabled = allowsDoubleTapZoom
         guard let imageView = context.coordinator.imageView else { return }
 
         if imageView.image !== image {
+            context.coordinator.isApplyingExternal = true
             imageView.image = image
             scroll.setZoomScale(minZoom, animated: false)
             context.coordinator.layoutImage()
+            context.coordinator.isApplyingExternal = false
             onZoomChange?(scroll.zoomScale)
         } else {
             context.coordinator.layoutImage()
+        }
+
+        // Sync zoom from sibling panel / external state.
+        if abs(scroll.zoomScale - sharedZoom) > 0.02 {
+            context.coordinator.isApplyingExternal = true
+            scroll.setZoomScale(sharedZoom, animated: false)
+            context.coordinator.centerImage()
+            context.coordinator.isApplyingExternal = false
         }
     }
 
@@ -58,6 +74,7 @@ struct ZoomableImageView: UIViewRepresentable {
         weak var scrollView: UIScrollView?
         var onZoomChange: ((CGFloat) -> Void)?
         var doubleTap: UITapGestureRecognizer?
+        var isApplyingExternal = false
 
         init(onZoomChange: ((CGFloat) -> Void)?) {
             self.onZoomChange = onZoomChange
@@ -69,6 +86,7 @@ struct ZoomableImageView: UIViewRepresentable {
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             centerImage()
+            guard !isApplyingExternal else { return }
             onZoomChange?(scrollView.zoomScale)
         }
 
@@ -89,9 +107,8 @@ struct ZoomableImageView: UIViewRepresentable {
                 height: imageSize.height * fitScale
             )
             scrollView.contentSize = imageView.frame.size
-            // Keep pinch relative to fitted size as 1x.
             scrollView.minimumZoomScale = 1
-            scrollView.maximumZoomScale = max(6, 1)
+            scrollView.maximumZoomScale = 6
             centerImage()
         }
 

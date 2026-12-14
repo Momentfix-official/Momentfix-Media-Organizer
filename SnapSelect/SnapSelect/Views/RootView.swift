@@ -25,9 +25,11 @@ struct RootView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("More") {
+                        Button("Export PICK…") { model.openExportSheet() }
+                            .disabled(model.pickCount == 0)
                         Button("Change Export Folder") { model.showExportPicker = true }
-                        Button("Prepare Default Export Folder") {
-                            Task { await model.prepareDefaultExportIfNeeded() }
+                        Button("Use Default Export Folder") {
+                            Task { await model.useDefaultExportDestination() }
                         }
                     }
                 }
