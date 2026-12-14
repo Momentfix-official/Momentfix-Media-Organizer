@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SnapSelect</string>
+    <string name="open_folder">Open folder</string>
+    <string name="choose_folder_again">Choose folder again</string>
+    <string name="export_picks">Copy PICKs to folder</string>
+    <string name="change_export_folder">Change export folder</string>
+    <string name="empty_title">SnapSelect</string>
+    <string name="empty_body">Open a DCIM (or SD) folder via USB-OTG. CR3 and JPEG only — MP4 ignored.</string>
+    <string name="source_unavailable">SD / folder unavailable. Reconnect the card and choose the folder again. PICK/REJECT stay in the app.</string>
+    <string name="lr_handoff_hint">After copy: open Lightroom → Add Photos, or Share → Add to Lr if CR3 is hidden in Files.</string>
+</resources>

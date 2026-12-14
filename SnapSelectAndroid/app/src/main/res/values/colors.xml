@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="snap_bg">#FF0E0E0E</color>
+    <color name="snap_accent">#FFFDF686</color>
+    <color name="snap_pick">#FF3DDC84</color>
+    <color name="snap_reject">#FFFF6B6B</color>
+</resources>
