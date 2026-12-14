@@ -122,6 +122,14 @@ struct SourceUnavailableView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
+            if !(model.session?.photos.isEmpty ?? true) {
+                Button("Browse Saved Session Offline") {
+                    model.photos = model.session?.photos ?? model.photos
+                    model.isSourceOnline = false
+                    model.phase = .browsing
+                }
+                .buttonStyle(.bordered)
+            }
             Button("Choose Folder Again") {
                 model.reselectSource()
             }

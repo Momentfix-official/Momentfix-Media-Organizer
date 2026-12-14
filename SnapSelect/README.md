@@ -22,11 +22,21 @@ This folder is the SnapSelect MVP scaffold and technical spikes. The repo root s
 | `spike-cr3-preview` | ImageIO embedded thumbnails; CR3/JPEG whitelist only | `Services/ThumbnailService.swift`, `Services/MediaEnumerator.swift` |
 | `spike-export-bookmark` | Export folder pick + bookmark reuse + `NSFileCoordinator` byte copy of PICK originals | `Services/ExportService.swift`, `Services/DefaultExportFolder.swift` |
 
+## MVP UI (in progress)
+
+| Area | Status |
+|------|--------|
+| Folder browse | Progressive CR3/JPEG enum, sort (date/name), counts, skip MP4 |
+| Thumbnails | Lazy grid, disk/memory cache, retry, concurrency caps |
+| Viewer | Fullscreen swipe, pinch zoom/pan (`UIScrollView`), counter, filmstrip |
+| Pick/Reject | Filters, badges, sandbox session JSON persistence (offline keep) |
+| Export | Bookmark + default On My iPad / SnapSelect / PICK |
+| Compare | Not yet |
+
 Progressive loading for ~3000 CR3: metadata first, visible-cell thumbnails, concurrency caps — see `MediaEnumerator`, `ThumbnailService`, `ConcurrencyLimits`.
 
-Default export suggestion: **On My iPad / SnapSelect / PICK** (created under app Documents when the user accepts the default).
+## Notes / blockers
 
-## Notes
-
-- Real CR3 ImageIO validation and SD bookmark lifecycle need a physical iPad + Canon R8/R10 samples.
-- Spike evidence / go-no-go: project store `internal/spike-results.md`.
+- Spikes are **Conditional Go** until a physical iPad + Canon R8/R10 CR3/SD smoke.
+- This agent cannot compile with Xcode (Linux). Open the project on a Mac; set Development Team.
+- Spike evidence: project store `internal/spike-results.md`; progress: `internal/mvp-progress.md`.

@@ -51,6 +51,17 @@ actor ThumbnailService {
         return image
     }
 
+    /// Drop cached entries so a failed/partial decode can be retried.
+    func invalidate(photo: PhotoRecord) {
+        let sizes: [CGFloat] = [160, 360, 1200, 1600]
+        for size in sizes {
+            let key = cacheKeyString(photo: photo, maxPixelSize: size)
+            memory.removeObject(forKey: key as NSString)
+            let diskURL = diskRoot.appendingPathComponent(key).appendingPathExtension("jpg")
+            try? FileManager.default.removeItem(at: diskURL)
+        }
+    }
+
     /// ImageIO path: prefer embedded preview; create thumbnail if absent; apply transform.
     nonisolated static func decodeEmbeddedThumbnail(url: URL, maxPixelSize: CGFloat) -> UIImage? {
         guard MediaKind.isAllowed(url: url) else { return nil }
